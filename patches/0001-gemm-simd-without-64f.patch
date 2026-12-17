@@ -1,0 +1,29 @@
+--- a/modules/core/src/matmul.simd.hpp
++++ b/modules/core/src/matmul.simd.hpp
+@@ -629,6 +629,8 @@
+                     else if( sizeof(T) == sizeof(float) )
+                         s0 = (WT)simdDotProduct_f32f64((const float*)a_data, (const float*)b_data, n, k);
+                     else
++#else
++                    if( sizeof(T) == sizeof(float) )
+ #endif
+                         s0 = (WT)simdDotProduct((const float*)a_data, (const float*)b_data, n, k);
+                 }
+@@ -687,6 +689,8 @@
+                                         (const float*)_c_data, c_step1,
+                                 (float*)d_data, n, m, alpha, beta, j);
+                 else
++#else
++                if( sizeof(T) == sizeof(float) )
+ #endif
+                     simdGEMM_kj((const float*)a_data, (const float*)_b_data, b_step,
+                                 (const float*)_c_data, c_step1,
+@@ -963,6 +967,8 @@
+                     else if( sizeof(T) == sizeof(float) )
+                         s0 += (WT)simdDotProduct_f32f64((const float*)a_data, (const float*)b_data, n, k);
+                     else
++#else
++                    if( sizeof(T) == sizeof(float) )
+ #endif
+                         s0 += (WT)simdDotProduct((const float*)a_data, (const float*)b_data, n, k);
+                 }

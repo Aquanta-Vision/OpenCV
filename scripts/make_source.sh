@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Assembles the release source archive: the pristine upstream OpenCV tree, the IPP ICV and
+# Assembles the release source archive: the upstream OpenCV tree with patches/ applied, the IPP ICV and
 # KleidiCV packages OpenCV would otherwise download at configure time, and this repo's build
 # scripts. Every platform
 # build starts from this archive, so the published source always matches the published binaries.
@@ -21,6 +21,15 @@ fetchOpencv() {
   curl -sSfL "https://github.com/opencv/opencv/archive/refs/tags/${OPENCV_VERSION}.tar.gz" -o "$tarball"
   echo "${OPENCV_SHA256}  $tarball" | sha256sum --check --strict
   tar -xzf "$tarball" -C "$stage_dir"
+}
+
+# Fixes for upstream bugs, in name order; see README.md.
+applyPatches() {
+  local patch_file
+  for patch_file in "$repo_root"/patches/*.patch; do
+    [ -e "$patch_file" ] || continue
+    patch -p1 --forward -d "$stage_dir/opencv-${OPENCV_VERSION}" < "$patch_file"
+  done
 }
 
 # OpenCV looks for downloads in OPENCV_DOWNLOAD_PATH as <id>/<md5>-<file name> before going to the
@@ -67,6 +76,7 @@ packSource() {
 
 mkdir -p "$stage_dir"
 fetchOpencv
+applyPatches
 fetchAllIppicv
 fetchKleidicv
 copyBuildScripts

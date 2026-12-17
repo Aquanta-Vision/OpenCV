@@ -31,3 +31,13 @@ CMake flags live in `scripts/common_cmake.sh` plus a short platform list in each
 backend other than OpenCV's built-in image sequences and MJPEG, no plugin loading, no FFmpeg or
 GStreamer, nothing detected from the build machine and nothing downloaded at configure time.
 `scripts/audit_<platform>.sh` enforces this on every build.
+
+## Patches
+
+`scripts/make_source.sh` applies every `patches/*.patch` to the upstream tree, in name order,
+before packing the source archive.
+
+- `0001-gemm-simd-without-64f.patch`: on targets with 128-bit SIMD but no 64-bit float SIMD
+  (ARMv7 NEON, `linux-cortexa9t2hf`), OpenCV 4.14's `cv::gemm` on `CV_64F` matrices reads the
+  doubles as floats and returns garbage or NaN. This breaks `estimateAffinePartial2D`'s
+  Levenberg-Marquardt refine, among others. The patch sends double data to the scalar loop there.
