@@ -1,13 +1,15 @@
 // Fails (exit 1) if the OpenCV libraries it is linked against break the PAM licensing rules: a
 // module list other than the spec's, any external video I/O backend, an unexpected GUI backend,
-// or a videoio backend other than the built-in image sequence and MJPEG ones. Prints the build
-// information and every finding, not just the first.
+// or a videoio backend other than the built-in image sequence and MJPEG ones. Also fails if
+// CV_64F gemm gives a wrong answer. Prints the build information and every finding, not just
+// the first.
 //
 // Usage: audit <expected GUI backend>, e.g. GTK3, WIN32UI, COCOA or NONE
 #include <opencv2/core.hpp>
 #include <opencv2/videoio/registry.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -97,6 +99,61 @@ int checkBackends(const char* kind, const std::vector<cv::VideoCaptureAPIs>& bac
   return failures;
 }
 
+// Deterministic values in [-0.5, 0.5), so the check needs no random number generator.
+cv::Mat fixedMatrix(int rows, int cols, unsigned seed) {
+  cv::Mat matrix(rows, cols, CV_64F);
+  unsigned state = seed;
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < cols; ++j) {
+      state = state * 1103515245u + 12345u;
+      matrix.at<double>(i, j) = static_cast<double>((state >> 8) & 0xffff) / 65535.0 - 0.5;
+    }
+  }
+  return matrix;
+}
+
+cv::Mat referenceProduct(const cv::Mat& a, const cv::Mat& b) {
+  cv::Mat product(a.rows, b.cols, CV_64F);
+  for (int i = 0; i < a.rows; ++i) {
+    for (int j = 0; j < b.cols; ++j) {
+      double sum = 0.0;
+      for (int k = 0; k < a.cols; ++k) {
+        sum += a.at<double>(i, k) * b.at<double>(k, j);
+      }
+      product.at<double>(i, j) = sum;
+    }
+  }
+  return product;
+}
+
+int checkGemmCase(const char* name, const cv::Mat& result, const cv::Mat& expected) {
+  constexpr double max_error = 1e-9;
+  const double error = cv::checkRange(result) ? cv::norm(result, expected, cv::NORM_INF) : HUGE_VAL;
+  std::cout << "  gemm " << name << ": max error " << error << "\n";
+  if (error > max_error) {
+    std::cout << "FAIL CV_64F gemm " << name << " is wrong (max error " << error << ")\n";
+    return 1;
+  }
+  return 0;
+}
+
+// Double gemm once fell through to the float SIMD kernels on targets without 64-bit float
+// SIMD (ARMv7 NEON) and returned garbage or NaN, which broke estimateAffinePartial2D.
+// Both shapes cover the dot product and the row-by-row kernels.
+int checkDoubleGemm() {
+  std::cout << "CV_64F gemm:\n";
+  const cv::Mat tall   = fixedMatrix(100, 4, 777);
+  const cv::Mat column = fixedMatrix(100, 1, 778);
+  const cv::Mat left   = fixedMatrix(20, 20, 779);
+  const cv::Mat right  = fixedMatrix(20, 20, 780);
+  cv::Mat transposed_product;
+  cv::Mat product;
+  cv::gemm(tall, column, 1, cv::noArray(), 0, transposed_product, cv::GEMM_1_T);
+  cv::gemm(left, right, 1, cv::noArray(), 0, product);
+  return checkGemmCase("A^T b", transposed_product, referenceProduct(tall.t(), column)) +
+         checkGemmCase("A B", product, referenceProduct(left, right));
+}
+
 int checkAllBackends() {
   std::cout << "videoio backends:\n";
   return checkBackends("any", cv::videoio_registry::getBackends()) +
@@ -115,7 +172,8 @@ int main(int argc, char** argv) {
   std::cout << cv::getBuildInformation() << "\n";
   const auto lines = buildInformationLines();
   const int failures =
-    checkModules(lines) + checkGui(lines, argv[1]) + checkVideoIoSection(lines) + checkAllBackends();
+    checkModules(lines) + checkGui(lines, argv[1]) + checkVideoIoSection(lines) + checkAllBackends() +
+    checkDoubleGemm();
   if (failures == 0) {
     std::cout << "PASS\n";
   } else {

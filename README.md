@@ -43,4 +43,5 @@ before packing the source archive.
   64-bit float SIMD (ARMv7 NEON, `linux-cortexa9t2hf`), OpenCV 4.14's `cv::gemm` on `CV_64F`
   matrices reads the doubles as floats and returns garbage or NaN. This breaks
   `estimateAffinePartial2D`'s Levenberg-Marquardt refine, among others. Drop this patch when the
-  pin moves to an OpenCV release that includes it.
+  pin moves to an OpenCV release that includes it. The audit program checks `CV_64F` gemm
+  against a known answer wherever it runs, so the bug cannot come back unnoticed.
