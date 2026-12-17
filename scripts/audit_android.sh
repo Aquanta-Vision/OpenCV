@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Runs the spec's compliance checks against an android platform tree. CI cannot execute Android
-# binaries, so the build information is checked statically (audit_build_info.sh); the audit
-# program is still linked through OpenCV's CMake package, which proves the package links and
-# gives the dependency allowlist something to check.
+# Runs the spec's compliance checks against an android platform tree. The build information is
+# checked statically (audit_build_info.sh); the audit program is linked through OpenCV's CMake
+# package, which proves the package links and gives the dependency allowlist something to check.
+# On armeabi-v7a a static copy of it also runs under qemu-arm (runOpencvAudit).
 #
 # Usage: scripts/audit_android.sh <abi> <platform_dir>
 # Needs ANDROID_NDK_HOME pointing at the NDK from opencv.env.
@@ -13,7 +13,8 @@ abi="$1"
 platform_dir="$(cd "$2" && pwd)"
 # shellcheck source=../opencv.env
 source "$script_dir/../opencv.env"
-readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+llvm_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+readelf="$llvm_bin/llvm-readelf"
 failures=0
 
 # Android's C runtime and logging library, and the NDK's shared C++ runtime (c++_shared).
@@ -42,14 +43,44 @@ checkHal() {
     fail "custom HAL $expected_hal not in use: $(grep -E '^ *Custom HAL:' "$platform_dir/BUILDINFO.txt")"
 }
 
+# Usage: configureAuditProgram <build_dir> <cmake args...>
+configureAuditProgram() {
+  local build_dir="$1"
+  shift
+  cmake -S "$script_dir/audit" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-${ANDROID_API}" \
+    -DOpenCV_DIR="$platform_dir/sdk/native/jni" "$@" >/dev/null
+  cmake --build "$build_dir" >/dev/null
+}
+
 buildAuditProgram() {
   audit_build_dir="$(mktemp -d)"
-  cmake -S "$script_dir/audit" -B "$audit_build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-${ANDROID_API}" -DANDROID_STL=c++_shared \
-    -DOpenCV_DIR="$platform_dir/sdk/native/jni" >/dev/null
-  cmake --build "$audit_build_dir" >/dev/null
+  configureAuditProgram "$audit_build_dir" -DANDROID_STL=c++_shared
   audit_bin="$audit_build_dir/audit"
+}
+
+# The NDK has no static liblog, so a stand-in goes into <dir>/liblog.a.
+buildStaticLog() {
+  local dir="$1"
+  "$llvm_bin/clang" --target="armv7a-linux-androideabi${ANDROID_API}" -O2 \
+    -c "$script_dir/audit/android_log.c" -o "$dir/android_log.o"
+  "$llvm_bin/llvm-ar" rcs "$dir/liblog.a" "$dir/android_log.o"
+}
+
+# Only armeabi-v7a runs it: ARMv7 NEON has no 64-bit float SIMD, where double gemm once broke.
+# Bionic's dynamic linker only exists on a device, so the copy run under qemu-arm links the
+# NDK's libc and C++ runtime statically.
+runOpencvAudit() {
+  [ "$abi" = armeabi-v7a ] || return 0
+  local static_build_dir log_dir
+  static_build_dir="$(mktemp -d)"
+  log_dir="$(mktemp -d)"
+  buildStaticLog "$log_dir"
+  configureAuditProgram "$static_build_dir" -DANDROID_STL=c++_static \
+    -DCMAKE_EXE_LINKER_FLAGS="-static -L$log_dir"
+  qemu-arm "$static_build_dir/audit" NONE || fail "OpenCV audit"
+  rm -rf "$static_build_dir" "$log_dir"
 }
 
 # The plugin loaders' search path variables only exist when loading is compiled in.
@@ -88,6 +119,7 @@ selectExpectations
 checkBuildInfo
 checkHal
 buildAuditProgram
+runOpencvAudit
 checkNoPluginsOrFfmpeg
 checkStaticOnly
 checkNoExecutables

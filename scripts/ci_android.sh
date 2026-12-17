@@ -12,10 +12,11 @@ out_dir="$3"
 # shellcheck source=../opencv.env
 source "$script_dir/../opencv.env"
 
-# OpenCV picks up ccache on its own; the workflow persists CCACHE_DIR between runs.
+# OpenCV picks up ccache on its own; the workflow persists CCACHE_DIR between runs. qemu-user
+# runs the armeabi-v7a audit program.
 installBuildTools() {
   sudo apt-get update -qq
-  sudo apt-get install -y -qq --no-install-recommends ninja-build ccache
+  sudo apt-get install -y -qq --no-install-recommends ninja-build ccache qemu-user
 }
 
 # The runner image's NDKs and CMake change over time; the pinned ones keep builds reproducible.

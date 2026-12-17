@@ -40,8 +40,9 @@ before packing the source archive.
 - `0001-armv7-fp64-gemm-simd-dispatch.patch`: upstream's own fix,
   [opencv/opencv#30152](https://github.com/opencv/opencv/pull/30152) (commit `5a30c27c98`, on
   `4.x` after 4.14.0, not in a release yet), unchanged. On targets with 128-bit SIMD but no
-  64-bit float SIMD (ARMv7 NEON, `linux-cortexa9t2hf`), OpenCV 4.14's `cv::gemm` on `CV_64F`
+  64-bit float SIMD (ARMv7 NEON: `linux-cortexa9t2hf`, `android-armeabi-v7a`), OpenCV 4.14's `cv::gemm` on `CV_64F`
   matrices reads the doubles as floats and returns garbage or NaN. This breaks
   `estimateAffinePartial2D`'s Levenberg-Marquardt refine, among others. Drop this patch when the
   pin moves to an OpenCV release that includes it. The audit program checks `CV_64F` gemm
-  against a known answer wherever it runs, so the bug cannot come back unnoticed.
+  against a known answer wherever it runs, including both ARMv7 targets under qemu-arm, so the
+  bug cannot come back unnoticed.
